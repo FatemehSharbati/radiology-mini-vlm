@@ -39,7 +39,11 @@ python - <<'EOF'
 from PIL import Image
 from src.retrieval import text_to_image_search
 
-images = [Image.open("examples/sample_01.png"), Image.open("examples/sample_02.png")]
+# Stand-in images — replace with real radiographs (see Datasets below).
+images = [
+    Image.new("RGB", (224, 224), color=(210, 210, 210)),
+    Image.new("RGB", (224, 224), color=(60, 60, 60)),
+]
 idx, scores = text_to_image_search("bilateral lung opacity", images, top_k=2)
 print(list(zip(idx, scores)))
 EOF
