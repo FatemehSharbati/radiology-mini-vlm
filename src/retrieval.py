@@ -78,13 +78,16 @@ def rank_by_cosine(
     Pure tensor math — no model weights needed, so it is unit-testable.
     Returns (ranked_indices, cosine_scores), best match first.
 
-    Expects L2-normalized embeddings (as produced by :func:`embed_images`
-    and :func:`embed_texts`); the query must be a single vector of shape
-    ``(D,)`` or ``(1, D)`` and ``image_embs`` a non-empty ``(N, D)`` tensor
-    with the same ``D``. Anything else raises :class:`ValueError` instead
-    of failing inside ``topk`` or silently returning wrong-shaped results.
-    ``top_k`` must be at least 1 — asking for zero or fewer results is a
-    caller error, not a request for one result.
+    The query must be a single vector of shape ``(D,)`` or ``(1, D)`` and
+    ``image_embs`` a non-empty ``(N, D)`` tensor with the same ``D``.
+    Anything else raises :class:`ValueError` instead of failing inside
+    ``topk`` or silently returning wrong-shaped results. ``top_k`` must be
+    at least 1 — asking for zero or fewer results is a caller error, not a
+    request for one result. Embeddings are L2-normalized here, so the
+    returned scores are true cosines even for raw (unnormalized) inputs —
+    without that, the dot product would silently stand in for cosine
+    similarity whenever embedding norms differed. A zero vector has no
+    defined cosine similarity and raises :class:`ValueError`.
     """
     if top_k < 1:
         raise ValueError(f"top_k must be at least 1, got {top_k}")
@@ -108,6 +111,16 @@ def rank_by_cosine(
             f"embedding dimension mismatch: query has {query.shape[0]}, "
             f"images have {image_embs.shape[1]}"
         )
+    # Normalize here so the scores below are true cosines, not dot
+    # products, even when the caller passes raw (unnormalized) embeddings.
+    query_norm = query.norm()
+    if query_norm == 0:
+        raise ValueError("query_emb must not be a zero vector")
+    query = query / query_norm
+    image_norms = image_embs.norm(dim=1)
+    if (image_norms == 0).any():
+        raise ValueError("image_embs must not contain zero vectors")
+    image_embs = image_embs / image_norms.unsqueeze(1)
     sims = image_embs @ query
     k = min(top_k, sims.numel())
     scores, idx = torch.topk(sims, k)

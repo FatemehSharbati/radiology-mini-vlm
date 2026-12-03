@@ -151,6 +151,38 @@ def test_rank_by_cosine_rejects_bad_input():
             raise AssertionError(f"expected ValueError for top_k={bad_top_k}")
 
 
+def test_rank_by_cosine_normalizes_inputs():
+    if not _TORCH_AVAILABLE:
+        print("SKIP test_rank_by_cosine_normalizes_inputs (torch not installed)")
+        return
+    # Same directions as the unit-vector case, different magnitudes:
+    # scores must be true cosines, not dot products (which would be 2x/3x/4x).
+    query = torch.tensor([[2.0, 0.0, 0.0]])
+    images = torch.tensor(
+        [
+            [0.0, 3.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [0.0, 0.0, 0.5],
+        ]
+    )
+    idx, scores = rank_by_cosine(query, images, top_k=3)
+    assert idx[0] == 1, f"expected image 1 first, got {idx}"
+    assert abs(scores[0] - 1.0) < 1e-6, "identical direction => cosine 1.0"
+    assert scores[1] == 0.0 and scores[2] == 0.0, "orthogonal => cosine 0.0"
+
+    # A zero vector has no defined cosine similarity — fail loudly.
+    for bad_query, bad_images in [
+        (torch.zeros(3), images),
+        (query, torch.tensor([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])),
+    ]:
+        try:
+            rank_by_cosine(bad_query, bad_images)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError for zero-vector embedding")
+
+
 def test_text_to_image_search_rejects_empty():
     """The empty-image guard must fire before any model download is attempted."""
     if not _TORCH_AVAILABLE:
@@ -173,5 +205,6 @@ if __name__ == "__main__":
     test_audit_rejects_bad_input()
     test_rank_by_cosine_fake_embeddings()
     test_rank_by_cosine_rejects_bad_input()
+    test_rank_by_cosine_normalizes_inputs()
     test_text_to_image_search_rejects_empty()
     print("smoke tests passed")
